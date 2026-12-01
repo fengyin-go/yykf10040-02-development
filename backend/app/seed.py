@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.seed_s5 import SCENARIO_ROWS
+
 SEED_ROWS: dict[str, list[dict[str, Any]]] = {
     "daily_log": [{'id': 1,
   'status': '草稿',
@@ -665,3 +667,11 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '负责人': '竣工移交样例3',
   '附注': '竣工移交样例3'}]
 }
+
+# 当班处置 S5 场景数据：既有模块追加场景记录，新处置域模块直接建表。
+for _module, _rows in SCENARIO_ROWS.items():
+    SEED_ROWS.setdefault(_module, [])
+    if _module in ("handover", "guard_restore"):
+        SEED_ROWS[_module] = list(_rows)
+    else:
+        SEED_ROWS[_module] = [*SEED_ROWS.get(_module, []), *_rows]

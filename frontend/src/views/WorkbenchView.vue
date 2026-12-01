@@ -56,7 +56,7 @@
               class="link"
               type="button"
               :data-testid="`action-${row.id}-${action}`"
-              @click="runAction(action, row)"
+              @click="openAction(action, row)"
             >
               {{ action }}
             </button>
@@ -86,6 +86,28 @@
       </form>
     </div>
 
+    <div v-if="actionContext" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitAction">
+        <h3>{{ actionContext.action }} · {{ meta.entity }} #{{ actionContext.row.id }}</h3>
+        <p v-if="actionFields(actionContext.action).length === 0" class="modal-sub">该动作无需补充信息，确认后直接执行。</p>
+        <label v-for="field in actionFields(actionContext.action)" :key="field.name" class="create-field">
+          <span>{{ field.label }}</span>
+          <select v-if="field.options" v-model="actionValues[field.name]" :data-testid="`action-field-${field.name}`">
+            <option value="" disabled>请选择</option>
+            <option v-for="opt in field.options" :key="opt" :value="opt">{{ opt }}</option>
+          </select>
+          <input v-else v-model="actionValues[field.name]" :data-testid="`action-field-${field.name}`" :placeholder="field.placeholder || ''" />
+        </label>
+        <p v-if="actionError" class="error-text">{{ actionError }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="actionContext = null">取消</button>
+          <button class="btn primary" data-testid="action-submit" type="submit" :disabled="actionLoading">
+            {{ actionLoading ? '提交中…' : '确认执行' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -104,6 +126,44 @@ import {
   runAction as applyAction,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+
+// 需要补充载荷的动作字段配置；未列出的动作按原逻辑直接执行。
+const ACTION_FIELDS: Record<string, { name: string; label: string; options?: string[]; placeholder?: string }[]> = {
+  接班接收: [{ name: '接班人', label: '接班人' }],
+  领取核查: [
+    { name: 'handover_id', label: '交班接收回执 id', placeholder: '如 2' },
+    { name: '责任班组', label: '责任班组' },
+  ],
+  提交核查: [
+    { name: '核查结论', label: '核查结论' },
+    { name: '东侧通行状态', label: '东侧通行状态', options: ['可通行', '禁止通行'] },
+    { name: '西侧通行状态', label: '西侧通行状态', options: ['可通行', '禁止通行'] },
+  ],
+  派单处置: [
+    { name: 'handover_id', label: '交班接收回执 id' },
+    { name: '补传照片编号', label: '补传照片编号', placeholder: '如 PHOT-S5-N01' },
+  ],
+  提交封护: [
+    { name: '处置方式', label: '处置方式', options: ['单侧封闭', '整段封闭'] },
+    { name: '东侧实际封护', label: '东侧实际封护', options: ['封闭', '通行'] },
+    { name: '西侧实际封护', label: '西侧实际封护', options: ['封闭', '通行'] },
+    { name: '隔离维持人', label: '隔离维持人（单侧封闭必填）' },
+    { name: '通行班组撤离说明', label: '通行班组撤离说明（整段封闭必填）' },
+  ],
+  复查办结: [
+    { name: '东侧复核结论', label: '东侧复核结论', options: ['复核通过', '已整改', '未通过'] },
+    { name: '西侧复核结论', label: '西侧复核结论', options: ['复核通过', '已整改', '未通过'] },
+    { name: '复查人', label: '复查人' },
+  ],
+  领取复核: [
+    { name: 'handover_id', label: '交班接收回执 id' },
+    { name: '关联措施编号', label: '关联临时措施编号' },
+  ],
+  确认整改: [
+    { name: '复核侧别', label: '复核侧别', options: ['东侧', '西侧'] },
+    { name: '复核结果', label: '复核结果', options: ['复核通过', '已整改', '未通过'] },
+  ],
+}
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -165,14 +225,43 @@ async function submitCreate() {
   }
 }
 
-async function runAction(action: string, row: EntryRow) {
+const actionContext = ref<{ action: string; row: EntryRow } | null>(null)
+const actionValues = ref<Record<string, string>>({})
+const actionError = ref('')
+const actionLoading = ref(false)
+
+function actionFields(action: string) {
+  return ACTION_FIELDS[action] ?? []
+}
+
+function openAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  actionError.value = ''
+  actionValues.value = {}
+  actionContext.value = { action, row }
+  // 无需补充字段的动作直接执行，保持原有模块的一键操作体验。
+  if (actionFields(action).length === 0) {
+    void submitAction()
+  }
+}
+
+async function submitAction() {
+  if (!actionContext.value) return
+  actionLoading.value = true
+  actionError.value = ''
+  const { action, row } = actionContext.value
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
-    if (!result.ok) throw new Error(result.message)
+    const result = await applyAction(meta.key, Number(row.id), action, actionValues.value)
+    if (!result.ok) {
+      actionError.value = result.message
+      return
+    }
+    actionContext.value = null
     await reload()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    actionError.value = error instanceof Error ? error.message : '操作失败'
+  } finally {
+    actionLoading.value = false
   }
 }
 

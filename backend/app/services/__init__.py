@@ -22,7 +22,12 @@ from app.services.tooling import ToolingService
 from app.services.water_stop import WaterStopService
 from app.services.rectify import RectifyService
 from app.services.completion import CompletionService
+from app.services.handover import HandoverService
+from app.services.temp_measure import TempMeasureService
+from app.services.guard_restore import GuardRestoreService
 
+# 注：ShiftBoardService 由看板专用路由（routers/shift_board.py）直接持有，
+# 不注册进通用资源 SERVICES，避免被 /api/{module} 通用登记/动作误分派。
 SERVICES: dict[str, BaseModuleService] = {
     "daily_log": DailyLogService(),
     "material_in": MaterialInService(),
@@ -44,6 +49,9 @@ SERVICES: dict[str, BaseModuleService] = {
     "water_stop": WaterStopService(),
     "rectify": RectifyService(),
     "completion": CompletionService(),
+    "handover": HandoverService(),
+    "temp_measure": TempMeasureService(),
+    "guard_restore": GuardRestoreService(),
 }
 
 

@@ -14,6 +14,8 @@ class Store:
     def __init__(self):
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # 活动事务上下文：(db 连接, 当前模块, 模块快照映射)。
+        # 快照映射让同一事务内跨模块读写都落在同一份内存数据上，提交时统一落库。
         self.active = ContextVar("workbench_transaction", default=None)
         with closing(self.connect()) as db, db:
             db.execute(
@@ -26,22 +28,45 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            # 已存在的运行库可能缺少后加的处置域模块，按种子数据补齐空表/样例表。
+            existing = {name for (name,) in db.execute("SELECT name FROM modules")}
+            db.executemany(
+                "INSERT INTO modules VALUES (?,?)",
+                [
+                    (name, json.dumps(rows, ensure_ascii=False))
+                    for name, rows in SEED_ROWS.items()
+                    if name not in existing
+                ],
+            )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
     def edit(self, module):
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+        active = self.active.get()
+        if active is not None:
+            # 嵌套进入：复用外层事务连接与快照映射，只切换当前模块。
+            db, _current, snapshots = active
+            if module not in snapshots:
+                snapshots[module] = self.read(db, module)
+            token = self.active.set((db, module, snapshots))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+            finally:
+                self.active.reset(token)
+            return
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshots = {module: self.read(db, module)}
+            token = self.active.set((db, module, snapshots))
+            try:
+                yield
+                for edited_module, records in snapshots.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), edited_module),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -58,8 +83,11 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, current, snapshots = active
+            if module not in snapshots:
+                # 事务内首次读取其他模块：载入快照，后续读写都复用它。
+                snapshots[module] = self.read(db, module)
+            return snapshots[module]
         with closing(self.connect()) as db:
             return self.read(db, module)
 

@@ -38,10 +38,50 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  values: Record<string, string | number> = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, values }),
+  })
+  return await response.json()
+}
+
+// ===== 当班处置看板专用接口 =====
+
+export type BoardData = {
+  班次: string
+  通道部位: string
+  待接事项: Record<string, unknown>[]
+  在办临时措施: Record<string, unknown>[]
+  在办恢复防护: Record<string, unknown>[]
+  在办整改记录: Record<string, unknown>[]
+  部位封护状态: Record<string, Record<string, string>>
+  当班隐患: Record<string, unknown>[]
+  统计: Record<string, number>
+}
+
+export async function loadBoard(shift: string, site = ''): Promise<BoardData> {
+  const query = new URLSearchParams({ shift })
+  if (site) query.set('site', site)
+  const response = await request(`/api/shift-board?${query}`)
+  if (!response.ok) throw new Error('当班处置看板读取失败')
+  return await response.json()
+}
+
+export async function loadHandoverView<T = Record<string, unknown>>(handoverId: number): Promise<T> {
+  const response = await request(`/api/shift-board/handovers/${handoverId}`)
+  if (!response.ok) throw new Error('接班视图读取失败')
+  return await response.json()
+}
+
+export async function boardPost(
+  path: 'measures' | 'restores' | 'patrol',
+  values: Record<string, string | number>,
+): Promise<ActionResult> {
+  const response = await request(`/api/shift-board/${path}`, {
+    method: 'POST',
+    body: JSON.stringify({ values }),
   })
   return await response.json()
 }

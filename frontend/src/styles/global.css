@@ -251,3 +251,21 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* ===== 当班处置看板 ===== */
+.shift-switch { display: inline-flex; gap: 6px; }
+.board-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 16px; }
+.board-section-title { font-size: 15px; margin: 18px 0 8px; padding-left: 8px; border-left: 3px solid var(--brand); }
+.cell-narrow { max-width: 260px; white-space: normal; line-height: 1.5; }
+.guard-blocked { color: #b42318; font-weight: 600; }
+.guard-open { color: #157347; font-weight: 600; }
+.modal-wide { width: min(760px, 100%); }
+.modal-sub { color: var(--muted); font-size: 12px; margin: 4px 0 12px; }
+.view-grid { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 0 0 12px; }
+.view-grid dt { color: var(--muted); font-size: 12px; }
+.view-grid dd { margin: 0; font-size: 13px; }
+.side-cards { display: flex; gap: 12px; margin-bottom: 12px; }
+.side-card { flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: #fafbfc; text-align: center; }
+.side-card span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.side-card strong { font-size: 18px; }
+.create-field select { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #fff; }

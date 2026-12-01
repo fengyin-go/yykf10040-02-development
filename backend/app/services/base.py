@@ -9,6 +9,9 @@ from app.store import store
 class BaseModuleService:
     MODULE = ""
     ENTITY = ""
+    NUMBER_PREFIX = ""
+    NUMBER_FIELD = "登记编号"
+    NUMBER_MIRROR: list[str] = []
     LIST_FIELDS: list[str] = []
     REQUIRED_FIELDS: list[str] = []
     STATUS_ORDER: list[str] = []
@@ -58,17 +61,29 @@ class BaseModuleService:
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        # 模块自定义扩展字段（关联 id、侧别、照片指纹等）随登记一并落库。
+        for key, value in values.items():
+            if key not in entry and key not in self.LIST_FIELDS:
+                entry[key] = value
+        if self.NUMBER_PREFIX and not entry.get(self.NUMBER_FIELD):
+            entry[self.NUMBER_FIELD] = f"{self.NUMBER_PREFIX}-{entry['id']:04d}"
+        # 业务编号镜像到登记编号等字段，保证通用导出和列表也能读到同一编号。
+        number_value = entry.get(self.NUMBER_FIELD)
+        if number_value:
+            for mirror in self.NUMBER_MIRROR:
+                if not entry.get(mirror):
+                    entry[mirror] = number_value
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
         rows.append(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(self, entry_id: int, action: str, payload: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, payload or {})
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(self, entry_id: int, action: str, payload: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
